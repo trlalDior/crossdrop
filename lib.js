@@ -14,6 +14,9 @@ async function get(url,tries=5,cap=60000){
   }
 }
 const clamp=(n,a=0,b=100)=>Math.max(a,Math.min(b,n));
+// Epic's creators pick these tags themselves, so they support the title instead of deciding alone.
+const TAG={tycoon:'tycoon',simulator:'incremental','1v1':'shooter',zonewars:'shooter',boxfight:'shooter','gun game':'shooter','free for all':'shooter','team deathmatch':'shooter',sniper:'shooter','battle royale':'shooter',arena:'shooter',shooter:'shooter',parkour:'obby',deathrun:'obby',escape:'puzzle',puzzle:'puzzle',horror:'horror','survival horror':'horror',survival:'survival',pve:'brawl','boss battle':'brawl',race:'racing','driver simulator':'racing','role playing':'roleplay','party game':'party',minigame:'party','prop hunt':'hide','hide and seek':'hide',collection:'collect',sports:'sports','tower defense':'tower',rpg:'rpg',farming:'farm',fishing:'farm',trivia:'puzzle'};
+function classifyIsland(x){const t=x.title||'',s={};for(const m of M){const n=(m.fn?.test(t)?4:0)+(CORE[m.id]?.test(t)?4:0)+(m.re.test(t)?3:0);if(n)s[m.id]=n}(x.tags||[]).forEach((k,i)=>{const id=TAG[k];if(id)s[id]=(s[id]||0)+2-i*.2});return Object.entries(s).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0])}
 const IP=/anime|naruto|one piece|dragon ball|pok[eé]mon|marvel|\bdc\b|star wars|jujutsu|demon slayer|sonic|mario|minecraft|spongebob|squid game|bleach|disney|harry potter|lego\b/i;
 // Titles that name the core loop outright beat the subgenre; other title words only support it.
 const CORE={steal:/^\W*steal\b|\bsneaky thief\b/i,tower:/tower defen[sc]e/i,hide:/murder|hide (and|&|n) seek/i,farm:/\bfish(ing)?\b|\bfisch\b|\bgarden\b|\bfarm/i,incremental:/incremental|\+1 /i,horror:/\bhorror\b|\bdoors\b/i,party:/squid game|\bink game\b|musical chairs|mini ?games?/i,sandbox:/^\W*(hyper realistic |half )?ragdoll\W*$|fling things/i,tycoon:/\btycoon\b/i};
@@ -94,7 +97,7 @@ function compact(rows){const now=Date.now(),seen=new Set();return rows.filter(r=
 // Older readings are an optional extra for personal use. The online copy ships without that file.
 let olderReadings=async()=>({points:[],url:null});if(fs.existsSync(path.join(__dirname,'surge.js')))olderReadings=require('./surge');
 async function fullHistory(id){
-  const own=history().filter(r=>r.p[id]!=null).map(r=>({t:r.t,v:r.p[id]})),old=await olderReadings(id),first=own[0]?.t??Infinity;
+  let own=history().filter(r=>r.p[id]!=null).map(r=>({t:r.t,v:r.p[id]}));if(!own.length)own=(wide().games.find(g=>g.id==id)?.h||[]).map(([t,v])=>({t,v}));const old=await olderReadings(id),first=own[0]?.t??Infinity;
   const before=old.points.filter(p=>p.t<first);
   return{points:thin([...before,...own]),credit:before.length?old.url:null};
 }
@@ -124,6 +127,18 @@ async function sync(slug){
   if(n){const d=JSON.parse(n);if(d.games?.length&&d.t>(latest()?.t||0))put(LATEST,n)}
   return !!(h||n);
 }
+// Smaller Roblox games and Fortnite islands, gathered by a second GitHub job (wide.js) on the "wide" branch.
+const WIDE=path.join(DIR,'wide.json'),HOME='trlalDior/crossdrop';let wideC={m:0,d:null},tag=null;
+function wide(){try{const m=fs.statSync(WIDE).mtimeMs;if(m!==wideC.m)wideC={m,d:JSON.parse(fs.readFileSync(WIDE,'utf8'))}}catch{}return wideC.d||{t:0,games:[],islands:[]}}
+async function syncWide(slug){
+  if(!/^[\w.-]+\/[\w.-]+$/.test(slug||''))slug=HOME;
+  const r=await fetch(`https://raw.githubusercontent.com/${slug}/wide/wide.json`,{headers:tag?{'if-none-match':tag}:{},signal:AbortSignal.timeout(60000)});if(!r.ok)return false;
+  const s=await r.text(),d=JSON.parse(s);tag=r.headers.get('etag');if(!Array.isArray(d.games)||!Array.isArray(d.islands)||d.t<=wide().t)return false;
+  fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(WIDE+'.tmp',s);fs.renameSync(WIDE+'.tmp',WIDE);return true;
+}
+// Chart games win over their older copies from the wide search.
+function more(){const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),trim=({h,...x})=>x;return{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}}
+const island=code=>wide().islands.find(i=>i.code===code)||null;
 let running=null;
 function refresh(){return running||=(async()=>{
   const map=new Map(),sid=crypto.randomUUID();let token='';
@@ -197,4 +212,4 @@ async function buzz(){
 const measured=()=>M.measured&&{measured:M.measured.measured,islands:M.measured.islands,listed:M.measured.listed,reliability:M.measured.reliability};
 const hookInfo=()=>Object.fromEntries(H.map(({id,fun,change,ideas})=>[id,{fun,change,ideas}]));
 const stamp=()=>(latest()?.t||0)+'-'+(history().slice(-1)[0]?.t||0);
-module.exports={ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
+module.exports={add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
