@@ -22,7 +22,7 @@ const list = [
 ];
 for(const m of list){const t=m.traits;m.fit=Math.round(t.action*.35+t.squad*.2+t.replay*.25+t.build*.2)}
 // Extra words used only when labelling Fortnite island titles during calibration.
-const FN={shooter:/\b\d+v\d+\b|box ?fight|zone ?wars?|\bffa\b|free for all|gun ?game|red vs blue|build ?fight|realistics|\baim\b|the pit/i,obby:/death ?run|only up/i,hide:/prop ?hunt|\bhide\b/i};
+const FN={shooter:/\b\d+v\d+\b|box ?fight|zone ?wars?|\bffa\b|free for all|gun ?game|red vs blue|build ?fight|realistics?|سكرمز|\baim\b|the pit/i,obby:/death ?run|only up|باركور/i,hide:/prop ?hunt|\bhide\b/i};
 for(const m of list)m.fn=FN[m.id];
 // Roblox's own subgenres are the most dependable clue to how a game plays.
 const SUB={'Incremental Simulator':'incremental',Idle:'incremental',Tycoon:'tycoon','Vehicle Sim':'racing',Racing:'racing','Battlegrounds & Fighting':'shooter','Deathmatch Shooter':'shooter','PvE Shooter':'brawl','Battle Royale':'shooter','Open World Action':'shooter',Sports:'sports','Action RPG':'rpg','Turn-based RPG':'rpg','Open World & Survival RPG':'rpg','Tower Defense':'tower',Life:'roleplay','Animal Sim':'roleplay','Pet Care':'roleplay','Dress Up':'roleplay','Morph Roleplay':'roleplay','Avatar Shopping':'roleplay','1 vs All':'hide',Escape:'survival','Tower Obby':'obby','Classic Obby':'obby',Runner:'obby','Physics Sim':'sandbox',Sandbox:'sandbox',Minigame:'party','Childhood Game':'party','Escape Room':'puzzle','Board & Card Games':'puzzle',Word:'puzzle',Quiz:'puzzle','Match & Merge':'puzzle'};

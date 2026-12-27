@@ -3,7 +3,7 @@ const ON=L.ONLINE,PORT=+process.env.PORT||4317,EVERY=5*60e3,REPO=process.env.CRO
 const pull=()=>{tried=Date.now();return L.refresh().then(d=>{error=null;return d}).catch(e=>{error=e.message;console.error('Refresh failed:',e.message);throw e})};
 const page=fs.readFileSync(path.join(__dirname,'index.html'));
 const inline=[...page.toString().matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>`'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
-const SAFE={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-robots-tag':'noindex','content-security-policy':`default-src 'self'; script-src 'self' ${inline}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.rbxcdn.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`};
+const SAFE={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-robots-tag':'noindex','content-security-policy':`default-src 'self'; script-src 'self' ${inline}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.rbxcdn.com https://*.qstv.on.epicgames.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`};
 // Visit limits, used online only. "all" caps everyone together, so faking an address doesn't help.
 let hits=new Map();setInterval(()=>hits=new Map(),60e3).unref();
 const over=(k,max)=>{const n=(hits.get(k)||0)+1;hits.set(k,n);return n>max};

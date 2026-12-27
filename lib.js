@@ -15,14 +15,20 @@ async function get(url,tries=5,cap=60000){
 }
 const clamp=(n,a=0,b=100)=>Math.max(a,Math.min(b,n));
 // Epic's creators pick these tags themselves, so they support the title instead of deciding alone.
-const TAG={tycoon:'tycoon',simulator:'incremental','1v1':'shooter',zonewars:'shooter',boxfight:'shooter','gun game':'shooter','free for all':'shooter','team deathmatch':'shooter',sniper:'shooter','battle royale':'shooter',arena:'shooter',shooter:'shooter',parkour:'obby',deathrun:'obby',escape:'puzzle',puzzle:'puzzle',horror:'horror','survival horror':'horror',survival:'survival',pve:'brawl','boss battle':'brawl',race:'racing','driver simulator':'racing','role playing':'roleplay','party game':'party',minigame:'party','prop hunt':'hide','hide and seek':'hide',collection:'collect',sports:'sports','tower defense':'tower',rpg:'rpg',farming:'farm',fishing:'farm',trivia:'puzzle'};
-function classifyIsland(x){const t=x.title||'',s={};for(const m of M){const n=(m.fn?.test(t)?4:0)+(CORE[m.id]?.test(t)?4:0)+(m.re.test(t)?3:0);if(n)s[m.id]=n}(x.tags||[]).forEach((k,i)=>{const id=TAG[k];if(id)s[id]=(s[id]||0)+2-i*.2});return Object.entries(s).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0])}
+const TAG={tycoon:'tycoon',simulator:'incremental','1v1':'shooter','2v2':'shooter','3v3':'shooter','4v4':'shooter',zonewars:'shooter',boxfight:'shooter','gun game':'shooter','free for all':'shooter','team deathmatch':'shooter',sniper:'shooter','battle royale':'shooter',arena:'shooter',shooter:'shooter',parkour:'obby',deathrun:'obby',escape:'survival',puzzle:'puzzle',horror:'horror','survival horror':'horror',survival:'survival',pve:'brawl','boss battle':'brawl',race:'racing','driver simulator':'racing','role playing':'roleplay','party game':'party',minigame:'party','prop hunt':'hide','hide and seek':'hide',collection:'collect',sports:'sports','tower defense':'tower',rpg:'rpg',farming:'farm',fishing:'farm',trivia:'puzzle'};
+const LOOSE=new Set(['simulator','collection','minigame','party game','escape','arena','race']);
+function classifyIsland(x){const t=x.title||'',s={};for(const m of M){const n=(m.fn?.test(t)?4:0)+(CORE[m.id]?.test(t)?4:0)+(m.re.test(t)?3:0);if(n)s[m.id]=n}
+  // Tags are capped, so three loose tags never outvote a clear title.
+  const g={};(x.tags||[]).forEach((k,i)=>{const id=TAG[k];if(id)g[id]=Math.min(2.5,(g[id]||0)+(LOOSE.has(k)?.9:2)-i*.1)});for(const id in g)s[id]=(s[id]||0)+g[id];return Object.entries(s).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0])}
 const IP=/anime|naruto|one piece|dragon ball|pok[eé]mon|marvel|\bdc\b|star wars|jujutsu|demon slayer|sonic|mario|minecraft|spongebob|squid game|bleach|disney|harry potter|lego\b/i;
 // Titles that name the core loop outright beat the subgenre; other title words only support it.
-const CORE={steal:/^\W*steal\b|\bsneaky thief\b/i,tower:/tower defen[sc]e/i,hide:/murder|hide (and|&|n) seek/i,farm:/\bfish(ing)?\b|\bfisch\b|\bgarden\b|\bfarm/i,incremental:/incremental|\+1 /i,horror:/\bhorror\b|\bdoors\b/i,party:/squid game|\bink game\b|musical chairs|mini ?games?/i,sandbox:/^\W*(hyper realistic |half )?ragdoll\W*$|fling things/i,tycoon:/\btycoon\b/i};
+const CORE={steal:/^\W*steal\b|\bsneaky thief\b/i,tower:/\bdefen[sc]e\b/i,hide:/murder|hide (and|&|n) seek/i,farm:/\bfish(ing)?\b|\bfisch\b|\bgarden\b|\bfarm/i,incremental:/incremental|\+1 /i,horror:/\bhorror\b|\bdoors\b/i,party:/squid game|natural disaster|\bpillars\b|\bink game\b|musical chairs|mini ?games?/i,sandbox:/^\W*(hyper realistic |half )?ragdoll\W*$|fling things/i,tycoon:/\btycoon\b/i};
+// Makers often put the kind of game in brackets, like [HORROR]. Update notes in brackets are ignored.
+const MARK={horror:[/horror/i,7],obby:[/\bobby\b|parkour/i,5],roleplay:[/\brp\b|role ?play/i,5],tower:[/tower defen[sc]e|\btd\b/i,5],shooter:[/\bfps\b|\bpvp\b/i,3],survival:[/zombie|survival/i,2.5]};
 function classify(g){
+  const marks=(g.name.match(/\[[^\]]*\]|\([^)]*\)/g)||[]).join(' ');
   const name=g.name.replace(/\[[^\]]*\]|\([^)]*\)/g,' ').trim(),sub=M.SUB[g.subgenre],gen=M.GENRE[g.genre];
-  const r=M.map(m=>({m,s:(CORE[m.id]?.test(name)?7:0)+(sub===m.id?5:0)+(!sub&&gen===m.id?3.5:0)+(m.re.test(name)?2.5:0)+(m.re.test(g.description||'')?.6:0)})).filter(x=>x.s).sort((a,b)=>b.s-a.s||b.m.fit-a.m.fit);
+  const r=M.map(m=>({m,s:(CORE[m.id]?.test(name)?7:0)+(MARK[m.id]?.[0].test(marks)?MARK[m.id][1]:0)+(sub===m.id?5:0)+(!sub&&gen===m.id?3.5:0)+(m.re.test(name)?2.5:0)+(m.re.test(g.description||'')?.6:0)})).filter(x=>x.s).sort((a,b)=>b.s-a.s||b.m.fit-a.m.fit);
   // Fighting computer enemies with friends is a different game from fighting each other.
   const d=g.description||'';if(r[0]?.m.id==='shooter'&&/\bboss(es)?\b|\benem(y|ies)\b|\bzombies?\b|\bwaves?\b/i.test(d)&&/friends|co-?op|\bteam|\bsquad|up to \d+ players/i.test(d)&&!/\bpvp\b|\b\d+v\d+\b|\bduels?\b|other players|\branked\b|deathmatch|versus|\bvs\b|battle royale|bed ?wars|bed brawl|guild wars|last (one|man|team|player)s? standing|enemy (team|player|base|bed)|opponents?/i.test(name+' '+d)&&g.subgenre!=='Deathmatch Shooter')r.unshift({m:M.find(m=>m.id==='brawl'),s:5});
   // Description-only matches count only when nothing better exists.
@@ -111,12 +117,12 @@ async function live(id){
   const o={t:Date.now(),playing:d.playing,visits:d.visits,favorites:d.favoritedCount,up:v?.upVotes??null,down:v?.downVotes??null};
   if(liveCache.size>500)liveCache.clear();liveCache.set(id,o);return o;
 }
-function baseline(){
-  let best=null;const now=Date.now();
-  for(const r of history()){
-    if(now-r.t<20*36e5)continue;if(!best||Math.abs(now-r.t-7*864e5)<Math.abs(now-best.t-7*864e5))best=r;}
-  return best;
-}
+// Players rise and fall every day, so only compare with a reading from about the same time of day, ideally a week ago.
+const DAYMS=864e5,offHour=age=>{const h=(age%DAYMS)/36e5;return Math.min(h,24-h)};
+function nearest(rows,time,now=Date.now()){let best=null,cost=1e9;for(const r of rows){const age=now-time(r);if(age<20*36e5||offHour(age)>2)continue;const c=Math.abs(age/DAYMS-7)+offHour(age)*.3;if(c<cost){cost=c;best=r}}return best}
+const baseline=()=>nearest(history(),r=>r.t);
+// How much the typical game moved, so a busy evening or a school holiday doesn't look like growth.
+function drift(pairs){const r=pairs.filter(([n,p])=>p>=100&&n>0).map(([n,p])=>n/p).sort((x,y)=>x-y);return r.length>=20?clamp(r[r.length>>1],.4,2.5):1}
 // Copy the newest recorded files from the project's "data" branch. A bad download never replaces good data.
 async function sync(slug){
   if(!/^[\w.-]+\/[\w.-]+$/.test(slug||''))return false;
@@ -137,7 +143,7 @@ async function syncWide(slug){
   fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(WIDE+'.tmp',s);fs.renameSync(WIDE+'.tmp',WIDE);return true;
 }
 // Chart games win over their older copies from the wide search.
-function more(){const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),trim=({h,...x})=>x;return{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}}
+function more(){const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),trim=({h,d1n,quality,imgT,was,...x})=>x;return{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}}
 const island=code=>wide().islands.find(i=>i.code===code)||null;
 let running=null;
 function refresh(){return running||=(async()=>{
@@ -149,9 +155,9 @@ function refresh(){return running||=(async()=>{
   }
   const base=baseline(),raw=await details(map);
   if(!raw.length)throw new Error('Roblox returned no games');
-  const games=raw.map(g=>score(g,base?.p[g.id])).sort((a,b)=>b.score-a.score);
+  const move=base?drift(raw.map(g=>[g.playing,base.p[g.id]])):1,games=raw.map(g=>score(g,base?.p[g.id]*move)).sort((a,b)=>b.score-a.score);
   await icons(games);
-  const data={t:Date.now(),baseline:base?.t||null,games};
+  const data={t:Date.now(),baseline:base?.t||null,drift:+move.toFixed(3),games};
   fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(LATEST+'.tmp',JSON.stringify(data));fs.renameSync(LATEST+'.tmp',LATEST);
   const h=history(),last=h[h.length-1];
   if(!ONLINE&&(!last||Date.now()-last.t>=GAP)){
@@ -188,7 +194,7 @@ async function find(q){
   try{if(map.size)raw=await details(map,tries,cap)}catch(e){
     if(!ONLINE)throw e;note='Roblox is busy, so some games show fewer details and their fit is a rougher guess. Try again in a minute.';
     raw=[...map].map(([id,s])=>{const g=found.get(id);return{id,placeId:g.rootPlaceId,name:g.name||'Unnamed game',description:g.description||'',creator:g.creatorName||'',genre:'',subgenre:'',playing:g.playerCount||0,visits:null,created:null,updated:null,up:s.up,down:s.down,charts:[]}})}
-  const games=[...done,...await icons(raw.map(g=>score(g,base?.p[g.id])))].sort((a,b)=>b.score-a.score);
+  const games=[...done,...await icons(raw.map(g=>score(g,base?.p[g.id]*(latest()?.drift||1))))].sort((a,b)=>b.score-a.score);
   return{games,note};
 }
 const search=async q=>(await find(q)).games;
@@ -221,4 +227,4 @@ async function buzz(){
 const measured=()=>M.measured&&{measured:M.measured.measured,islands:M.measured.islands,listed:M.measured.listed,reliability:M.measured.reliability};
 const hookInfo=()=>Object.fromEntries(H.map(({id,fun,change,ideas})=>[id,{fun,change,ideas}]));
 const stamp=()=>(latest()?.t||0)+'-'+(history().slice(-1)[0]?.t||0);
-module.exports={add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
+module.exports={nearest,drift,add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
