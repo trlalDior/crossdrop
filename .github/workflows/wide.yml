@@ -1,0 +1,50 @@
+name: Find smaller games and islands
+on:
+  schedule:
+    - cron: '27 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to scan
+        default: '40'
+permissions:
+  contents: write
+concurrency:
+  group: wide
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Load what was found so far
+        run: |
+          # The charts tell the scan which games to skip. Exit code 2 means a branch doesn't exist yet; any other failure stops here.
+          code=0; git ls-remote --exit-code origin refs/heads/data > /dev/null || code=$?
+          if [ "$code" = 0 ]; then
+            git fetch --depth=1 origin refs/heads/data
+            git show FETCH_HEAD:history.jsonl > data/history.jsonl
+            git show FETCH_HEAD:latest.json > data/latest.json
+          elif [ "$code" != 2 ]; then exit "$code"; fi
+          code=0; git ls-remote --exit-code origin refs/heads/wide > /dev/null || code=$?
+          if [ "$code" = 0 ]; then
+            git fetch --depth=1 origin refs/heads/wide
+            git show FETCH_HEAD:wide.json > data/wide.json
+            git show FETCH_HEAD:state.json > data/state.json
+          elif [ "$code" != 2 ]; then exit "$code"; fi
+      - name: Scan
+        env:
+          WIDE_MINUTES: ${{ inputs.minutes || '40' }}
+        run: node wide.js
+      - name: Save it to the wide branch
+        run: |
+          # One fresh commit each time, so the project never grows with old copies.
+          mkdir out && cp data/wide.json data/state.json out/ && cd out
+          git init -q -b wide
+          git config user.name "crossdrop-recorder"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Latest scan"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" wide
