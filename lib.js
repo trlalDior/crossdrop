@@ -4,13 +4,13 @@ const DIR=path.join(__dirname,'data'),LATEST=path.join(DIR,'latest.json'),HIST=p
 // Online, a scheduled GitHub job records history (record.js) and this server only reads it.
 const ONLINE=!!(process.env.RENDER||process.env.CROSSDROP_ONLINE),GAP=(+process.env.CROSSDROP_GAP||29)*60e3;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function get(url,tries=5){
+async function get(url,tries=5,cap=60000){
   for(let i=0;;i++){
     const r=await fetch(url,{signal:AbortSignal.timeout(20000)});
     if(r.ok)return r.json();
     if(i+1>=tries||(r.status!==429&&r.status<500))throw new Error(`Roblox returned ${r.status}`);
     const wait=Number(r.headers.get('retry-after'));
-    await sleep(Math.min(60000,wait>0?wait*1000:8000*(i+1)));
+    await sleep(Math.min(cap,wait>0?wait*1000:8000*(i+1)));
   }
 }
 const clamp=(n,a=0,b=100)=>Math.max(a,Math.min(b,n));
@@ -58,10 +58,10 @@ function score(g,past){
     mechanics:ms.map(m=>m.id),unclassified:!ms.length,hooks:hooks(g,ms[0]?.id),score:Math.round(total),needsTwist:fit<50,paidRandom,sure,up:g.up,down:g.down,parts:{fit,audience:aud,demand:Math.round(demand),momentum:Math.round(clamp(momentum)),approval:approval===null?null:Math.round(approval)},
     url:`https://www.roblox.com/games/${g.placeId}`};
 }
-async function details(seeds){
+async function details(seeds,tries,cap){
   const out=[],ids=[...seeds.keys()];
   for(let i=0;i<ids.length;i+=50){
-    const j=await get(`https://games.roblox.com/v1/games?universeIds=${ids.slice(i,i+50).join(',')}`);
+    const j=await get(`https://games.roblox.com/v1/games?universeIds=${ids.slice(i,i+50).join(',')}`,tries,cap);
     for(const d of j.data||[]){const s=seeds.get(d.id);if(!s)continue;
       out.push({id:d.id,placeId:d.rootPlaceId,name:d.name,description:d.description||'',creator:d.creator?.name||'',genre:d.genre_l1||'',subgenre:d.genre_l2||'',playing:d.playing||0,visits:d.visits||0,created:d.created,updated:d.updated,up:s.up,down:s.down,charts:s.charts});}
     if(i+50<ids.length)await sleep(2500);
@@ -150,19 +150,32 @@ function refresh(){return running||=(async()=>{
   return data;
 })().finally(()=>running=null)}
 const latest=()=>{try{return JSON.parse(fs.readFileSync(LATEST,'utf8'))}catch{return null}};
-async function search(q){
-  const j=await get(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(q)}&pageType=all&sessionId=${crypto.randomUUID()}`);
-  const map=new Map();for(const r of j.searchResults||[])if(r.contentGroupType==='Game')for(const g of r.contents||[])if(!g.isSponsored)add(map,g);
-  const base=baseline();return icons((await details(map)).map(g=>score(g,base?.p[g.id])).sort((a,b)=>b.score-a.score));
+// Roblox limits shared servers often, so a busy moment gives simpler results with a note, never invented numbers.
+async function find(q){
+  const [tries,cap]=ONLINE?[2,2500]:[5,60000],base=baseline(),chart=new Map((latest()?.games||[]).map(g=>[g.id,g])),fresh=Date.now()-(latest()?.t||0)<20*60e3;
+  let j;try{j=await get(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(q)}&pageType=all&sessionId=${crypto.randomUUID()}`,tries,cap)}catch(e){
+    const words=q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2),hits=[...chart.values()].map(g=>[g,words.filter(w=>g.name.toLowerCase().includes(w)).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]||b[0].score-a[0].score).slice(0,40).map(x=>x[0]);
+    if(!ONLINE||!hits.length)throw e;
+    return{games:hits,partial:true,note:'Roblox search is busy, so these are only matches from today\'s chart games. Try again in a minute for all of Roblox.'}}
+  const map=new Map(),found=new Map(),done=[];for(const r of j.searchResults||[])if(r.contentGroupType==='Game')for(const g of r.contents||[])if(!g.isSponsored){add(map,g);found.set(g.universeId,g)}
+  // Chart games were just looked up in full, so only their player count needs updating.
+  if(fresh)for(const id of [...map.keys()]){const g=chart.get(id),n=found.get(id).playerCount;if(g&&Number.isFinite(n)){done.push({...g,playing:n});map.delete(id)}}
+  let raw=[],note=null;
+  try{if(map.size)raw=await details(map,tries,cap)}catch(e){
+    if(!ONLINE)throw e;note='Roblox is busy, so some games show fewer details and their fit is a rougher guess. Try again in a minute.';
+    raw=[...map].map(([id,s])=>{const g=found.get(id);return{id,placeId:g.rootPlaceId,name:g.name||'Unnamed game',description:g.description||'',creator:g.creatorName||'',genre:'',subgenre:'',playing:g.playerCount||0,visits:null,created:null,updated:null,up:s.up,down:s.down,charts:[]}})}
+  const games=[...done,...await icons(raw.map(g=>score(g,base?.p[g.id])))].sort((a,b)=>b.score-a.score);
+  return{games,note};
 }
+const search=async q=>(await find(q)).games;
 function shares(games){const all=games.reduce((n,g)=>n+g.playing,0)||1,o={};for(const g of games){const k=g.mechanics[0];if(k)o[k]=(o[k]||0)+g.playing/all*100}return o}
 function mechanics(games){const now=shares(games),base=baseline(),then=base&&regroup(base,games),same=base&&shares(games.filter(g=>base.p[g.id]!=null));return M.map(({re,fn,...m})=>{const gs=games.filter(g=>g.mechanics[0]===m.id),was=then?.[m.id],share=now[m.id]||0;
   return{...m,games:gs.length,players:gs.reduce((n,g)=>n+g.playing,0),share:+share.toFixed(1),topShare:gs.length?Math.round(Math.max(...gs.map(g=>g.playing))/(gs.reduce((n,g)=>n+g.playing,0)||1)*100):null,shareGrowth:was>0?Math.round(((same[m.id]||0)-was)/was*100):null,since:base?.t||null,newGames:gs.filter(g=>g.ageDays&&g.ageDays<=21).length,audience:gs.length?Math.round(gs.reduce((n,g)=>n+g.parts.audience,0)/gs.length):null,top:gs.slice().sort((a,b)=>b.playing-a.playing).slice(0,3).map(g=>g.name)}}).sort((a,b)=>b.players-a.players)}
 async function idea(q){
-  const text={name:q,description:'',genre:'',subgenre:''},games=await search(q);
+  const text={name:q,description:'',genre:'',subgenre:''},{games,note,partial}=await find(q);if(partial)throw new Error('Roblox returned 429');
   const total=games.reduce((n,g)=>n+g.playing,0),big=games.filter(g=>g.playing>=5000).length,topShare=total?Math.round(Math.max(...games.map(g=>g.playing))/total*100):0;
   const verdict=total<2000?'Unproven':big>=8?'Crowded':topShare>=65&&big?'One game leads':'Room to stand out';
-  return{query:q,verdict,total,big,topShare,audience:audience(text),mechanics:classify(text).map(m=>m.id),hooks:hooks(text,classify(text)[0]?.id),games:games.sort((a,b)=>b.playing-a.playing)};
+  return{query:q,note,verdict,total,big,topShare,audience:audience(text),mechanics:classify(text).map(m=>m.id),hooks:hooks(text,classify(text)[0]?.id),games:games.sort((a,b)=>b.playing-a.playing)};
 }
 // Google's public trending-search feed. Shown beside the scores, never mixed into them.
 let buzzCache=null;
@@ -184,4 +197,4 @@ async function buzz(){
 const measured=()=>M.measured&&{measured:M.measured.measured,islands:M.measured.islands,listed:M.measured.listed,reliability:M.measured.reliability};
 const hookInfo=()=>Object.fromEntries(H.map(({id,fun,change,ideas})=>[id,{fun,change,ideas}]));
 const stamp=()=>(latest()?.t||0)+'-'+(history().slice(-1)[0]?.t||0);
-module.exports={ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,mechanics,classify,score};
+module.exports={ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};

@@ -9,7 +9,7 @@ let hits=new Map();setInterval(()=>hits=new Map(),60e3).unref();
 const over=(k,max)=>{const n=(hits.get(k)||0)+1;hits.set(k,n);return n>max};
 const LIMIT={'/api/search':[12,40],'/api/idea':[12,40],'/api/live':[40,150],'/api/refresh':[4,20]};
 const seen=new Map();
-async function remember(k,f){const c=seen.get(k);if(c&&Date.now()-c.t<10*60e3)return c.v;const v=await f();if(seen.size>=150)seen.delete(seen.keys().next().value);seen.set(k,{t:Date.now(),v});return v}
+async function remember(k,f){const c=seen.get(k);if(c&&Date.now()-c.t<(c.v.note?60e3:10*60e3))return c.v;const v=await f();if(seen.size>=150)seen.delete(seen.keys().next().value);seen.set(k,{t:Date.now(),v});return v}
 let pack={k:''};
 http.createServer(async(q,r)=>{
   const out=(c,type,b,h={})=>{const gz=b.length>1000&&/\bgzip\b/.test(q.headers['accept-encoding']||'');if(gz&&!h['content-encoding'])b=zlib.gzipSync(b);r.writeHead(c,{...SAFE,'content-type':type,'cache-control':'no-cache',vary:'accept-encoding',...(gz?{'content-encoding':'gzip'}:{}),...h});r.end(q.method==='HEAD'?undefined:b)};
@@ -32,7 +32,7 @@ http.createServer(async(q,r)=>{
     if(p==='/api/refresh'){if(q.method!=='POST')return send(405,{error:'Not allowed'});if(!ON||Date.now()-(L.latest()?.t||0)>2*60e3)await pull();return send(200,{ok:true})}
     if(p==='/api/idea'||p==='/api/search'){const s=(u.searchParams.get('q')||'').trim().slice(0,80),k=p+s.toLowerCase();
       if(p==='/api/idea')return s?send(200,await remember(k,()=>L.idea(s))):send(400,{error:'Describe an idea first'});
-      return send(200,{games:s?await remember(k,()=>L.search(s)):[]})}
+      return send(200,s?await remember(k,()=>L.find(s)):{games:[]})}
     send(404,{error:'Not found'});
   }catch(e){if(ON)console.error(e.message);if(!r.headersSent)send(502,{error:!ON||/^(Roblox returned|Game not found)/.test(e.message)?e.message:'Something went wrong'})}
 }).on('error',e=>{console.error(e.code==='EADDRINUSE'?`Crossdrop is already running. Open http://localhost:${PORT}`:e.message);process.exit(1)}).listen(PORT,ON?'0.0.0.0':'127.0.0.1',async()=>{
