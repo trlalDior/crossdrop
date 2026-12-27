@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crossdrop</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Unbounded:wght@600&display=swap"><link rel="stylesheet" href="/style.css">
+<script>document.documentElement.dataset.theme=localStorage.look||'dark'</script></head>
+<body>
+<div class="aura" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b></div>
+<svg class="drip" viewBox="0 0 1440 210" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><defs><linearGradient id="syrup" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--d1)"/><stop offset=".6" stop-color="var(--d2)"/><stop offset="1" stop-color="var(--d3)"/></linearGradient></defs>
+<path fill="url(#syrup)" d="M0 0H1440V62C1412 62 1410 88 1408 120C1406 150 1372 150 1370 120C1368 86 1360 66 1322 66C1284 66 1286 84 1284 96C1281 114 1257 114 1254 96C1252 78 1240 58 1190 58C1080 58 1050 70 960 66C860 62 820 48 720 52C600 56 560 72 470 66C410 62 404 72 401 86C398 102 376 102 373 86C370 68 350 58 300 60C240 62 226 72 223 104C220 138 188 138 185 104C182 74 172 66 130 66C92 66 92 92 90 152C88 190 50 190 48 152C46 96 40 66 0 66Z"/>
+<g fill="none" stroke="var(--gloss)" stroke-width="5" stroke-linecap="round" opacity=".7"><path d="M59 104V146M196 88V104M1381 90V118M1264 84V94"/></g><g fill="url(#syrup)"><ellipse cx="1389" cy="174" rx="8" ry="11"/></g></svg>
+<header class="top"><a class="brand" href="#discover"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 15a12 12 0 0 1 24 0c-3-2-5-2-8 0-3-2-5-2-8 0-3-2-5-2-8 0Z" fill="var(--coral)"/><path d="m6 17 10 11 10-11M12 16l4 12 4-12" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linejoin="round"/></svg>Crossdrop</a>
+<nav aria-label="Main"><a href="#discover">Discover</a><a href="#games">Games</a><a href="#trends">Trends</a><a href="#ideas">Idea lab</a><a href="#saved">Saved <span id="savedCount"></span></a></nav>
+<button id="theme" class="soft" type="button">Dark</button></header>
+<main>
+<section data-tab="discover">
+ <div class="hero"><div><h1>Find a Roblox hit worth reinventing in Fortnite</h1><p id="heroText">Loading live Roblox charts. The first load can take a minute.</p>
+ <form id="homeSearch" class="search"><input type="search" aria-label="Search Roblox games" placeholder="Search a game or type, like heist"><button class="main">Search</button></form></div>
+ <div class="cloud"><div id="bubbles" aria-label="Mechanics by player count"></div><p class="key"><span><i class="hi"></i>Suits older players</span><span><i class="mid"></i>Needs a twist</span><span><i class="lo"></i>Skews young</span></p></div></div>
+ <div class="head"><h2>Best fits right now</h2><a href="#games">See all games</a></div><div id="picks" class="cards"></div>
+ <div class="head"><h2>New and already growing</h2></div><div id="fresh" class="cards"></div>
+</section>
+<section data-tab="games" hidden><h1>Games</h1>
+ <form id="gameSearch" class="search wide"><input type="search" id="q" aria-label="Search all of Roblox" placeholder="Search all of Roblox"><button class="main">Search</button><button type="button" class="soft" id="clear" hidden>Back to charts</button></form>
+ <div class="filters"><label>Mechanic<select id="mech"></select></label><label>Players<select id="min"><option value="0">Any</option><option value="1000">1,000+</option><option value="10000">10,000+</option><option value="50000">50,000+</option></select></label><label>Age<select id="age"><option value="0">Any</option><option value="30">Under 30 days</option><option value="90">Under 90 days</option><option value="365">Under a year</option></select></label><label>Sort by<select id="sort"><option value="score">Best fit</option><option value="playing">Most players</option><option value="audience">Older audience</option><option value="approval">Best liked</option><option value="new">Newest</option></select></label><label class="check"><input type="checkbox" id="ip">Hide licensed themes</label></div>
+ <p id="count" class="muted" role="status"></p><div id="list" class="rows"></div><button id="more" class="soft center" type="button">Show more</button></section>
+<section data-tab="trends" hidden><h1>Trends</h1><p id="trendText" class="lead"></p><div class="graphs"><figure class="panel"><h2>Popularity against Fortnite fit</h2><p class="muted">Each dot is a game with 100+ players. The higher and further right, the better. Select a dot to open it.</p><div id="scatter" class="plot"></div></figure>
+<figure class="panel"><h2>Share of players over time</h2><p class="muted" id="lineNote"></p><div id="legend" class="key"></div><div id="shareLine" class="plot"></div></figure></div><div class="panel gap"><h2>Trending game searches</h2><div id="buzz"></div><p class="muted">From Google's public trends feed. Buzz is shown for context and never changes a score. TikTok and Instagram do not allow automatic collection, so each game has links to check them yourself.</p></div><h2 class="gap">Every mechanic</h2><div id="trendList" class="trends"></div></section>
+<section data-tab="ideas" hidden><h1>Idea lab</h1><p class="lead">Describe a game in a few words. Crossdrop finds its closest rivals and checks how it suits Fortnite.</p>
+ <form id="ideaForm" class="search wide"><input id="ideaText" maxlength="80" aria-label="Your game idea" placeholder="Like co-op bank heist"><button class="main">Check idea</button></form>
+ <div class="chips" id="examples"></div><div id="ideaOut" aria-live="polite"></div></section>
+<section data-tab="saved" hidden><h1>Saved</h1><p class="lead">Games you want to come back to, with your own notes. Kept in this browser.</p><div class="chips"><button id="export" class="soft" type="button">Export saves</button><button id="import" class="soft" type="button">Import saves</button><input id="importFile" type="file" accept=".json,application/json" aria-label="Saves file" hidden></div><p id="moveNote" class="muted" role="status"></p><div id="savedList" class="rows"></div></section>
+</main>
+<footer><span><span id="updated"></span><br>Players, visits and likes come from Roblox. Fit scores and mechanics are Crossdrop estimates.</span><button id="refresh" class="soft" type="button">Refresh data</button></footer>
+<details class="method panel"><summary>How the scores work</summary><div id="method"></div></details>
+<dialog id="detail" aria-labelledby="dName"></dialog>
+<div id="tip" hidden></div><script src="/app.js"></script></body></html>

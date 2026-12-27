@@ -1,0 +1,8 @@
+{
+  "name": "crossdrop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Finds Roblox game mechanics worth reinventing in Fortnite",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}
