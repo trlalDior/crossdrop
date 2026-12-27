@@ -1,0 +1,38 @@
+name: Record history
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: record
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Load the history saved so far
+        run: |
+          # Exit code 2 means the branch doesn't exist yet. Any other failure stops here, so history is never overwritten.
+          code=0; git ls-remote --exit-code origin refs/heads/data > /dev/null || code=$?
+          if [ "$code" = 0 ]; then
+            git fetch --depth=1 origin refs/heads/data
+            git show FETCH_HEAD:history.jsonl > data/history.jsonl
+            git show FETCH_HEAD:latest.json > data/latest.json
+          elif [ "$code" != 2 ]; then exit "$code"; fi
+      - name: Take a reading
+        run: node record.js
+      - name: Save it to the data branch
+        run: |
+          # One fresh commit each time, so the project never grows with old copies.
+          mkdir out && cp data/history.jsonl data/latest.json out/ && cd out
+          git init -q -b data
+          git config user.name "crossdrop-recorder"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Latest reading"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
