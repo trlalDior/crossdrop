@@ -67,7 +67,7 @@ function score(g,past){
   // A mechanic guessed only from the description is pulled halfway to neutral.
   const sure=!!ms[0]?.sure,fit=Math.round(clamp((sure?mech:(mech+50)/2)*.65+aud*.35-(paidRandom?6:0)));
   const ip=IP.test(g.name+' '+g.description);
-  return {id:g.id,placeId:g.placeId,name:g.name,creator:g.creator,genre:g.genre,subgenre:g.subgenre,playing:g.playing,visits:g.visits,created:g.created,updated:g.updated,charts:g.charts,ip,
+  return {id:g.id,placeId:g.placeId,name:g.name,creator:g.creator,earnRank:g.earnRank,genre:g.genre,subgenre:g.subgenre,playing:g.playing,visits:g.visits,created:g.created,updated:g.updated,charts:g.charts,ip,
     mechanics:ms.map(m=>m.id),unclassified:!ms.length,hooks:hooks(g,ms[0]?.id),needsTwist:fit<50,paidRandom,sure,up:g.up,down:g.down,...tally({...g,ip},fit,aud,past),
     url:`https://www.roblox.com/games/${g.placeId}`};
 }
@@ -76,7 +76,7 @@ async function details(seeds,tries,cap){
   for(let i=0;i<ids.length;i+=50){
     const j=await get(`https://games.roblox.com/v1/games?universeIds=${ids.slice(i,i+50).join(',')}`,tries,cap);
     for(const d of j.data||[]){const s=seeds.get(d.id);if(!s)continue;
-      out.push({id:d.id,placeId:d.rootPlaceId,name:d.name,description:d.description||'',creator:d.creator?.name||'',genre:d.genre_l1||'',subgenre:d.genre_l2||'',playing:d.playing||0,visits:d.visits||0,created:d.created,updated:d.updated,up:s.up,down:s.down,charts:s.charts});}
+      out.push({id:d.id,placeId:d.rootPlaceId,name:d.name,description:d.description||'',creator:d.creator?.name||'',genre:d.genre_l1||'',subgenre:d.genre_l2||'',playing:d.playing||0,visits:d.visits||0,created:d.created,updated:d.updated,up:s.up,down:s.down,charts:s.charts,earnRank:s.earnRank});}
     if(i+50<ids.length)await sleep(2500);
   }
   return out;
@@ -92,7 +92,7 @@ async function icons(all){
   }
   return all;
 }
-const add=(map,g,chart)=>{const s=map.get(g.universeId)||{up:g.totalUpVotes||0,down:g.totalDownVotes||0,playing:g.playerCount,charts:[]};if(chart&&!s.charts.includes(chart))s.charts.push(chart);map.set(g.universeId,s)};
+const add=(map,g,chart,place)=>{const s=map.get(g.universeId)||{up:g.totalUpVotes||0,down:g.totalDownVotes||0,playing:g.playerCount,charts:[]};if(chart&&!s.charts.includes(chart))s.charts.push(chart);if(place)s.earnRank=place;map.set(g.universeId,s)};
 // Snapshot nearest to 7 days old, but at least 20h old so daily cycles don't masquerade as growth.
 let hist={m:0,r:[]};
 function history(){
@@ -149,7 +149,26 @@ async function syncWide(slug){
   fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(WIDE+'.tmp',s);fs.renameSync(WIDE+'.tmp',WIDE);return true;
 }
 // Chart games win over their older copies from the wide search.
-function more(){const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),trim=({h,d1n,quality,imgT,was,...x})=>x;return{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}}
+function more(){const key=stamp()+wide().t;if(moreC.k===key)return moreC.v;const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),money=pricer(),trim=x=>{const{h,d1n,quality,imgT,was,vm,...y}=x,e=x.code?Earn.fortnite(x,h):money(x);return{...y,earn:brief(e)}};moreC={k:key,v:{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}};return moreC.v}
+let moreC={k:'',v:null};
+// ---------- Earnings ----------
+const Earn=require('./earn');let OLD={};try{OLD=JSON.parse(fs.readFileSync(path.join(__dirname,'visits.json'),'utf8'))}catch{}
+// Exact visit totals, one a week, so earlier earnings rest on real numbers.
+function visitMarks(vm=[],visits,t=Date.now()){return visits&&(!vm.length||t-vm[vm.length-1][0]>=7*864e5)?[...vm,[t,visits]]:vm}
+// Read the files once, then price every game from them.
+function pricer(){const l=latest()||{games:[]},H=history(),last=Math.max(60,...l.games.map(g=>g.earnRank||0));
+  return g=>{let rows=[];for(const r of H){const v=r.p[g.id];if(v!=null)rows.push([r.t,v])}if(!rows.length)rows=(g.h||[]).map(([t,v])=>[t,v]);
+    return Earn.roblox(g,rows,[...(OLD[g.id]||[]),...(g.vm||[])],last,g.h?g.t:l.full||l.t)}}
+const brief=e=>{if(!e)return null;const o={};for(const k of['d','w','m','q','y','a','since'])if(e[k]!=null)o[k]=Math.round(e[k]);for(const k of['lo','hi','aLo','aHi'])if(e[k]!=null)o[k]=+e[k].toFixed(2);if(e.rank)o.rank=e.rank;if(e.days)o.days=e.days;return o};
+let chartC={k:'',v:null};const chartGames=()=>{const k=stamp();if(chartC.k!==k)chartC={k,v:chartNow()};return chartC.v};
+const chartNow=()=>{const money=pricer();return(latest()?.games||[]).map(g=>{const{vm,...x}=g;return{...x,earn:brief(money(g))}})};
+function earnings(id){
+  const isl=typeof id==='string'&&id.includes('-'),x=isl?wide().islands.find(i=>i.code===id):(latest()?.games||[]).find(g=>g.id==id)||wide().games.find(g=>g.id==id);if(!x)return null;
+  const e=isl?Earn.fortnite(x,x.h):pricer()(x);if(!e)return{none:true};
+  // Keep every point of the last day or so, and thin out the rest.
+  const s=e.s,now=Date.now(),day=s.filter(p=>now-p[0]<=26*36e5),old=s.filter(p=>now-p[0]>26*36e5),step=Math.ceil(old.length/300),pts=[...old.filter((_,i)=>i%step===0||i===old.length-1),...day];
+  return{...brief(e),from:e.from,born:isl?x.pub||null:Date.parse(x.created)||null,marks:e.marks,visits:e.visits,points:pts.map(([t,v])=>[t,Math.round(v)])};
+}
 const island=code=>wide().islands.find(i=>i.code===code)||null;
 let running=null;
 // Online, Roblox slows shared servers down. The chart pages already carry live players and likes, so four requests
@@ -158,7 +177,7 @@ async function quick(map,known){
   const have=new Map([...wide().games,...known.games].map(g=>[g.id,g])),fresh=new Map([...map].filter(([id])=>!have.has(id)));
   let extra=[];if(fresh.size)try{extra=await icons((await details(new Map([...fresh].slice(0,50)),1)).map(g=>score(g)))}catch(e){console.error('New games wait for the next full reading:',e.message)}
   for(const g of extra)have.set(g.id,g);
-  const now=[];for(const [id,s] of map){const g=have.get(id);if(!g)continue;const{h,t,potential,...o}=g;now.push({...o,playing:s.playing??g.playing,up:s.up,down:s.down,charts:s.charts})}
+  const now=[];for(const [id,s] of map){const g=have.get(id);if(!g)continue;const{h,t,potential,...o}=g;now.push({...o,playing:s.playing??g.playing,up:s.up,down:s.down,charts:s.charts,earnRank:s.earnRank})}
   const base=baseline(),move=base?drift(now.map(g=>[g.playing,base.p[g.id]])):1;
   const games=now.map(g=>({...g,...tally(g,g.parts.fit,g.parts.audience,base?.p[g.id]*move)})).sort((a,b)=>b.score-a.score);
   const data={t:Date.now(),full:known.full||known.t,baseline:base?.t||null,drift:+move.toFixed(3),games};
@@ -171,7 +190,7 @@ function refresh(){return running||=(async()=>{
   const map=new Map(),sid=crypto.randomUUID();let token='';
   for(let p=0;p<4;p++){
     const j=await get(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${sid}&device=computer&country=all${token?`&sortsPageToken=${encodeURIComponent(token)}`:''}`);
-    for(const s of j.sorts||[])for(const g of s.games||[])if(!g.isSponsored)add(map,g,s.sortId);
+    for(const s of j.sorts||[]){let n=0;for(const g of s.games||[])if(!g.isSponsored){n++;add(map,g,s.sortId,s.sortId==='top-earning'?n:0)}}
     token=j.nextSortsPageToken;if(!token)break;await sleep(300);
   }
   if(!map.size)throw new Error('Roblox returned no games');
@@ -180,6 +199,7 @@ function refresh(){return running||=(async()=>{
   if(!raw.length)throw new Error('Roblox returned no games');
   const move=base?drift(raw.map(g=>[g.playing,base.p[g.id]])):1,games=raw.map(g=>score(g,base?.p[g.id]*move)).sort((a,b)=>b.score-a.score);
   await icons(games);
+  const were=new Map((latest()?.games||[]).map(g=>[g.id,g]));for(const g of games)g.vm=visitMarks(were.get(g.id)?.vm,g.visits);
   const data={t:Date.now(),full:Date.now(),baseline:base?.t||null,drift:+move.toFixed(3),games};
   fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(LATEST+'.tmp',JSON.stringify(data));fs.renameSync(LATEST+'.tmp',LATEST);
   const h=history(),last=h[h.length-1];
@@ -195,7 +215,7 @@ function refresh(){return running||=(async()=>{
 })().finally(()=>running=null)}
 const latest=()=>{try{return JSON.parse(fs.readFileSync(LATEST,'utf8'))}catch{return null}};
 // Roblox limits shared servers often, so a busy moment gives simpler results with a note, never invented numbers.
-function tracked(){const c=latest()?.games||[],on=new Set(c.map(g=>g.id));return[...c,...wide().games.filter(g=>!on.has(g.id)).map(({h,...g})=>g)]}
+function tracked(){const c=latest()?.games||[],on=new Set(c.map(g=>g.id));return[...c,...wide().games.filter(g=>!on.has(g.id)).map(({h,vm,...g})=>g)]}
 // Closest games among those Crossdrop already tracks: title words first, then the same kind of game.
 function own(q){
   const w=X.words(q),kind=classify({name:q,description:'',genre:'',subgenre:''})[0]?.id,all=tracked(),rows=all.map(g=>({g,v:X.words(g.name)})),rare={};
@@ -250,4 +270,4 @@ async function buzz(){
 const measured=()=>M.measured&&{measured:M.measured.measured,islands:M.measured.islands,listed:M.measured.listed,reliability:M.measured.reliability};
 const hookInfo=()=>Object.fromEntries(H.map(({id,fun,change,ideas})=>[id,{fun,change,ideas}]));
 const stamp=()=>(latest()?.t||0)+'-'+(history().slice(-1)[0]?.t||0);
-module.exports={merge,nearest,drift,add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
+module.exports={earnings,chartGames,visitMarks,merge,nearest,drift,add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};

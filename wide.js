@@ -27,7 +27,7 @@ async function roblox(){
   const raw=map.size?await L.details(map):[],now=Date.now();
   const live=raw.filter(g=>g.playing>=15),past=new Map(live.map(g=>[g.id,L.nearest(before.get(g.id)?.h||[],x=>x[0],now)?.[1]])),move=L.drift(live.map(g=>[g.playing,past.get(g.id)]));
   const fresh=live.map(g=>{const was=before.get(g.id),h=(was?.h||[]).filter(x=>now-x[0]<9*DAY);if(!h.length||now-h[h.length-1][0]>21*36e5)h.push([now,g.playing]);
-    return{...L.score(g,past.get(g.id)*move),icon:was?.icon||null,h,t:now}});
+    return{...L.score(g,past.get(g.id)*move),icon:was?.icon||null,h,vm:L.visitMarks(was?.vm,g.visits,now),t:now}});
   const got=new Set(raw.map(g=>g.id)),keep=old.games.filter(g=>!got.has(g.id)&&!chart.has(g.id)&&now-g.t<4*DAY);
   const all=[...fresh,...keep].map(g=>({...g,potential:gem(g)})).sort((a,b)=>b.potential-a.potential||b.score-a.score).slice(0,3000);
   await L.icons(all.filter(g=>!g.icon));
@@ -55,6 +55,9 @@ const byDay=a=>new Map((a||[]).filter(x=>x.value!=null).map(x=>[Date.parse(x.tim
 const MIN=30,done=new Set(),islands=new Map(old.islands.map(x=>[x.code,x]));let looked=0,last=T-DAY;
 // Epic leaves a day empty when too few people played, so an empty day counts as nobody. The newest day can also be late, so find it first.
 async function newest(){const big=[...islands.values()].sort((a,b)=>b.players-a.players).slice(0,6),seen=[];for(const x of big){const m=await epic(`/${x.code}/metrics/day/unique-players?${RANGE}`).catch(()=>null);for(const v of m?.intervals||[])if(v.value!=null)seen.push(Date.parse(v.timestamp))}if(seen.length)last=Math.max(...seen)}
+// Epic only gives out the last 7 days, so each day is kept here: daily for five weeks, then one average for each week.
+function joined(old=[],now){const cut=today*DAY-35*DAY,out=[],wk=new Map();for(const r of old.filter(r=>r[0]<now[0][0])){if(r[0]>=cut){out.push(r);continue}const k=Math.floor(r[0]/7/DAY),a=wk.get(k)||[];a.push(r);wk.set(k,a)}
+  const avg=(a,i)=>Math.round(a.reduce((n,r)=>n+(r[i]||0),0)/a.length);return[...[...wk.values()].map(a=>a.length===1?a[0]:a.every(r=>r[2]!=null)?[a[0][0],avg(a,1),avg(a,2)]:[a[0][0],avg(a,1)]),...out,...now]}
 async function measure(x){
   if(done.has(x.code)||Date.now()>end)return;done.add(x.code);
   let m;try{m=await epic(`/${x.code}/metrics/day?${RANGE}`)}catch{return}
@@ -63,11 +66,11 @@ async function measure(x){
   delete state.seen[x.code];
   // Averages count each day by how many people it had, so a quiet day can't swing them.
   const total=v.reduce((n,k)=>n+k,0),mean=a=>{let s=0,n=0;for(const [d,k] of a){const p=people.get(d)||0;s+=k*p;n+=p}return n?{v:s/n,n}:null},sum=a=>[...byDay(a).values()].reduce((n,k)=>n+k,0);
-  const back=mean((m.retention||[]).filter(r=>r.d1!=null&&people.get(Date.parse(r.timestamp))).map(r=>[Date.parse(r.timestamp),r.d1])),mins=mean(byDay(m.averageMinutesPerPlayer)),peaks=byDay(m.peakCCU);
+  const back=mean((m.retention||[]).filter(r=>r.d1!=null&&people.get(Date.parse(r.timestamp))).map(r=>[Date.parse(r.timestamp),r.d1])),mins=mean(byDay(m.averageMinutesPerPlayer)),peaks=byDay(m.peakCCU),played=byDay(m.minutesPlayed);
   const prior=v.slice(0,4),was=prior.reduce((n,k)=>n+k,0)/4,ready=prior.filter(Boolean).length>=3&&was>=MIN,was2=islands.get(x.code);
   islands.set(x.code,{code:x.code,title:(x.title||'Untitled').slice(0,120),creator:x.creatorCode||x.creator||'',tags:(x.tags||[]).slice(0,6),players,peak:Math.max(0,...days.slice(-3).map(d=>peaks.get(d)||0)),minutes:+(mins?.v||0).toFixed(1),
     d1:back&&back.n>=50?+(back.v*100).toFixed(1):null,d1n:back?.n||0,fav:+(sum(m.favorites)/total*100).toFixed(1),rec:+(sum(m.recommendations)/total*100).toFixed(1),was:ready?was:null,fresh:first>=4,steady:v.slice(-3).filter(Boolean).length,
-    h:days.map((d,i)=>[d,v[i]]).slice(first),mechanics:L.classifyIsland(x),img:was2?.img||null,imgT:was2?.imgT||0,t:Date.now()});
+    h:joined(was2?.h,days.map((d,i)=>[d,v[i],Math.round(played.get(d)??v[i]*(mins?.v||0))]).slice(first)),mechanics:L.classifyIsland(x),img:was2?.img||null,pub:was2?.pub||null,imgT:was2?.imgT||0,t:Date.now()});
 }
 async function all(list){let i=0;await Promise.all(Array.from({length:6},async()=>{while(i<list.length&&Date.now()<end)await measure(list[i++])}))}
 const page=async after=>{const j=await epic(`?size=1000${after?'&after='+encodeURIComponent(after):''}`);return{list:j?.data||[],next:j?.links?.next?j.meta?.page?.nextCursor||'':''}};
@@ -86,9 +89,9 @@ async function discover(){
 }
 // Picture addresses only. The pictures themselves stay on Epic's own image server.
 async function pictures(list){
-  const need=list.filter(x=>!x.img||Date.now()-x.imgT>5*DAY);let n=0;
-  for(let i=0;i<need.length;i+=25){const part=need.slice(i,i+25),j=await osi('/links/lookup-bulk?linkCodes='+part.map(x=>x.code).join(',')),by=new Map((j?.links||j?.data||[]).map(k=>[k.linkCode,k.imageUrl]));
-    for(const x of part){const u=by.get(x.code);if(/^https:\/\/[\w.-]+\.epicgames\.com\//.test(u||'')){x.img=u;x.imgT=Date.now();n++}}}
+  const need=list.filter(x=>!x.img||!x.pub||Date.now()-x.imgT>5*DAY);let n=0;
+  for(let i=0;i<need.length;i+=25){const part=need.slice(i,i+25),j=await osi('/links/lookup-bulk?linkCodes='+part.map(x=>x.code).join(',')),by=new Map((j?.links||j?.data||[]).map(k=>[k.linkCode,k]));
+    for(const x of part){const k=by.get(x.code),u=k?.imageUrl;if(Date.parse(k?.publishedAt))x.pub=Date.parse(k.publishedAt);if(/^https:\/\/[\w.-]+\.epicgames\.com\//.test(u||'')){x.img=u;x.imgT=Date.now();n++}}}
   console.log('Pictures found for',n,'of',need.length);
 }
 async function fortnite(){

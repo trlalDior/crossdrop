@@ -7,3 +7,5 @@ Finds Roblox game mechanics worth reinventing in Fortnite. Not affiliated with R
 - `.github/workflows/wide.yml` looks for smaller Roblox games and measures Fortnite islands every four hours, and keeps them on the `wide` branch
 - AI apps can connect at `/mcp` (Streamable HTTP, no sign-in, read only).
 - Island pictures and Fortnite Discover rows come from the free [Osirion Fortnite API](https://fnapi.osirion.gg). Pictures stay on Epic's image server
+- Earnings are estimates. `earn.js` lists the official totals from Roblox and Epic they are built on
+- `archive.js` is run by hand to collect past visit totals from the Internet Archive into `visits.json`

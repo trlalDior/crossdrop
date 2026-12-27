@@ -30,7 +30,7 @@ http.createServer(async(q,r)=>{
     if(ON&&p!=='/api/status'){const m=LIMIT[p];
       if(over(ip,200)||m&&(over(ip+p,m[0])||over('all'+p,m[1])))return send(429,{error:'Too many requests. Wait a minute, then try again. (429)'})}
     if(p==='/')return out(200,'text/html; charset=utf-8',page);
-    const file={'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/match.js':['match.js','text/javascript; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml'],'/favicon.ico':['favicon.svg','image/svg+xml']}[p];
+    const file={'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/more.js':['more.js','text/javascript; charset=utf-8'],'/match.js':['match.js','text/javascript; charset=utf-8'],'/money.js':['money.js','text/javascript; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml'],'/favicon.ico':['favicon.svg','image/svg+xml']}[p];
     if(file)return out(200,file[1],fs.readFileSync(path.join(__dirname,file[0])));
     if(p==='/api/status')return send(200,{t:L.latest()?.t||0,error});
     if(p==='/api/live'||p==='/api/history'){const id=u.searchParams.get('id');if(!/^\d{1,16}$/.test(id||''))return send(400,{error:'Bad game id'});return send(200,p==='/api/live'?await L.live(+id):await L.fullHistory(id))}
@@ -39,8 +39,9 @@ http.createServer(async(q,r)=>{
     if(p==='/api/more'){const k=L.wide().t+'-'+(L.latest()?.t||0);if(pack2.k!==k)pack2={k,b:zlib.gzipSync(JSON.stringify(L.more()))};
       return /\bgzip\b/.test(q.headers['accept-encoding']||'')?out(200,'application/json',pack2.b,{'content-encoding':'gzip'}):out(200,'application/json',zlib.gunzipSync(pack2.b))}
     if(p==='/api/island'){const c=u.searchParams.get('code')||'',i=/^\d{4}-\d{4}-\d{4}$/.test(c)&&L.island(c);return i?send(200,{points:i.h.map(([t,v])=>({t,v}))}):send(404,{error:'Island not measured'})}
+    if(p==='/api/earn'){const c=u.searchParams.get('code'),i=u.searchParams.get('id'),k=c?(/^\d{4}-\d{4}-\d{4}$/.test(c)?c:''):(/^\d{1,16}$/.test(i||'')?+i:''),e=k&&L.earnings(k);return e?send(200,e):send(404,{error:'No earnings estimate for this one'})}
     if(p==='/api/games'){const d=L.latest()||await pull(),k=L.stamp()+error+L.wide().t;
-      if(pack.k!==k)pack={k,b:Buffer.from(JSON.stringify({...d,error,every:EVERY,wide:L.wide().t,history:L.shareHistory(),calibration:L.measured(),hooks:L.hookInfo(),mechanics:L.mechanics(d.games)}))};
+      if(pack.k!==k)pack={k,b:Buffer.from(JSON.stringify({...d,games:L.chartGames(),error,every:EVERY,wide:L.wide().t,history:L.shareHistory(),calibration:L.measured(),hooks:L.hookInfo(),mechanics:L.mechanics(d.games)}))};
       return out(200,'application/json',pack.b)}
     if(p==='/api/refresh'){if(q.method!=='POST')return send(405,{error:'Not allowed'});if(!ON||Date.now()-(L.latest()?.t||0)>2*60e3)await pull();return send(200,{ok:true})}
     if(p==='/api/idea'||p==='/api/search'){const s=(u.searchParams.get('q')||'').trim().slice(0,80),k=p+s.toLowerCase();
