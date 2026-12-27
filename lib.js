@@ -128,12 +128,14 @@ const baseline=()=>nearest(history(),r=>r.t);
 // How much the typical game moved, so a busy evening or a school holiday doesn't look like growth.
 function drift(pairs){const r=pairs.filter(([n,p])=>p>=100&&n>0).map(([n,p])=>n/p).sort((x,y)=>x-y);return r.length>=20?clamp(r[r.length>>1],.4,2.5):1}
 // Copy the newest recorded files from the project's "data" branch. A bad download never replaces good data.
+// GitHub's readings are fuller, so they win. The site's own fill the times GitHub missed.
+const merge=(theirs,mine)=>{const at=new Set(theirs.map(r=>r.t));return[...theirs,...mine.filter(r=>!at.has(r.t)&&!theirs.some(x=>Math.abs(x.t-r.t)<10*60e3))].sort((a,b)=>a.t-b.t)};
 async function sync(slug){
   if(!/^[\w.-]+\/[\w.-]+$/.test(slug||''))return false;
-  const pull=async f=>{const r=await fetch(`https://raw.githubusercontent.com/${slug}/data/${f}`,{signal:AbortSignal.timeout(30000)});if(r.status===404)return null;if(!r.ok)throw new Error('GitHub returned '+r.status);return r.text()};
+  const pull=async(f,left=2)=>{const r=await fetch(`https://raw.githubusercontent.com/${slug}/data/${f}`,{signal:AbortSignal.timeout(30000)});if(r.status===404)return null;if(r.status>=500&&left){await sleep(3000);return pull(f,left-1)}if(!r.ok)throw new Error('GitHub returned '+r.status);return r.text()};
   const [h,n]=await Promise.all([pull('history.jsonl'),pull('latest.json')]);fs.mkdirSync(DIR,{recursive:true});
   const put=(f,s)=>{fs.writeFileSync(f+'.tmp',s);fs.renameSync(f+'.tmp',f)};
-  if(h){const rows=h.trim().split('\n').map(x=>JSON.parse(x)),mine=history();if(rows.length&&rows[rows.length-1].t>(mine[mine.length-1]?.t||0))put(HIST,h)}
+  if(h){const rows=h.trim().split('\n').map(x=>JSON.parse(x)),mine=history(),all=merge(rows,mine);if(rows.length&&(all.length!==mine.length||all.some((r,i)=>r.t!==mine[i].t)))put(HIST,all.map(r=>JSON.stringify(r)+'\n').join(''))}
   if(n){const d=JSON.parse(n);const at=x=>x?.full||x?.t||0;if(d.games?.length&&at(d)>at(latest()))put(LATEST,n)}
   return !!(h||n);
 }
@@ -160,6 +162,9 @@ async function quick(map,known){
   const base=baseline(),move=base?drift(now.map(g=>[g.playing,base.p[g.id]])):1;
   const games=now.map(g=>({...g,...tally(g,g.parts.fit,g.parts.audience,base?.p[g.id]*move)})).sort((a,b)=>b.score-a.score);
   const data={t:Date.now(),full:known.full||known.t,baseline:base?.t||null,drift:+move.toFixed(3),games};
+  // A backup reading every half hour, in case GitHub's timer is late. A restart clears it.
+  const past=history(),last=past[past.length-1];
+  if(!last||data.t-last.t>=GAP){const rows=compact([...past,{t:data.t,p:Object.fromEntries(games.map(g=>[g.id,g.playing]))}]);fs.writeFileSync(HIST+'.tmp',rows.map(r=>JSON.stringify(r)+'\n').join(''));fs.renameSync(HIST+'.tmp',HIST)}
   fs.writeFileSync(LATEST+'.tmp',JSON.stringify(data));fs.renameSync(LATEST+'.tmp',LATEST);return data;
 }
 function refresh(){return running||=(async()=>{
@@ -245,4 +250,4 @@ async function buzz(){
 const measured=()=>M.measured&&{measured:M.measured.measured,islands:M.measured.islands,listed:M.measured.listed,reliability:M.measured.reliability};
 const hookInfo=()=>Object.fromEntries(H.map(({id,fun,change,ideas})=>[id,{fun,change,ideas}]));
 const stamp=()=>(latest()?.t||0)+'-'+(history().slice(-1)[0]?.t||0);
-module.exports={nearest,drift,add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
+module.exports={merge,nearest,drift,add,details,icons,classifyIsland,licensed:s=>IP.test(s),wide,syncWide,more,island,ONLINE,sync,stamp,hookInfo,hooks,measured,buzz,fullHistory,live,shareHistory,gameHistory,idea,refresh,latest,search,find,mechanics,classify,score};
