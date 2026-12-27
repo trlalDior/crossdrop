@@ -47,24 +47,28 @@ function audience(g){
   const sum=l=>l.reduce((n,[re,w])=>n+(re.test(head)?w:re.test(g.description)?w*.5:0),0);
   return Math.round(clamp(50+sum(OLDER)-sum(YOUNGER)));
 }
-function score(g,past){
-  const ms=classify(g);
-  const mech=ms.length?ms[0].fit*.8+(ms[1]||ms[0]).fit*.2:50,aud=audience(g);
-  const paidRandom=/gacha|\bcrates?\b|loot ?box|\brng\b|\bspins?\b/i.test(g.name+' '+g.description);
-  // A mechanic guessed only from the description is pulled halfway to neutral.
-  const sure=!!ms[0]?.sure,fit=Math.round(clamp((sure?mech:(mech+50)/2)*.65+aud*.35-(paidRandom?6:0)));
+// The half of the score that changes with live numbers. Fit comes from what the game is, so it stays put.
+function tally(g,fit,aud,past){
   const demand=clamp((Math.log10(Math.max(g.playing,1))-2)/4*100);
   const votes=g.up+g.down, approval=votes?g.up/votes*100:null;
   const ageDays=g.created?Math.max(1,(Date.now()-Date.parse(g.created))/864e5):null;
   const growth=past&&past>=50?(g.playing-past)/past*100:null;
   let momentum=30+(g.charts.includes('up-and-coming')?30:0)+(g.charts.includes('top-trending')?25:0)+(ageDays&&ageDays<60?15:0);
   if(growth!==null)momentum=clamp(momentum*.5+clamp(50+growth)*.5);
-  const ip=IP.test(g.name+' '+g.description);
+  const ip=g.ip;
   // Popularity can lift a game only a little above its Fortnite fit.
   const total=clamp(Math.min(fit+10,fit*.65+demand*.13+clamp(momentum)*.12+clamp(((approval??70)-50)*2)*.1)-(ip?10:0));
-  return {id:g.id,placeId:g.placeId,name:g.name,creator:g.creator,genre:g.genre,subgenre:g.subgenre,playing:g.playing,visits:g.visits,created:g.created,updated:g.updated,charts:g.charts,
-    approval:approval===null?null:Math.round(approval),ageDays:ageDays&&Math.round(ageDays),growth:growth===null?null:Math.round(growth),ip,
-    mechanics:ms.map(m=>m.id),unclassified:!ms.length,hooks:hooks(g,ms[0]?.id),score:Math.round(total),needsTwist:fit<50,paidRandom,sure,up:g.up,down:g.down,parts:{fit,audience:aud,demand:Math.round(demand),momentum:Math.round(clamp(momentum)),approval:approval===null?null:Math.round(approval)},
+  return{approval:approval===null?null:Math.round(approval),ageDays:ageDays&&Math.round(ageDays),growth:growth===null?null:Math.round(growth),score:Math.round(total),parts:{fit,audience:aud,demand:Math.round(demand),momentum:Math.round(clamp(momentum)),approval:approval===null?null:Math.round(approval)}};
+}
+function score(g,past){
+  const ms=classify(g);
+  const mech=ms.length?ms[0].fit*.8+(ms[1]||ms[0]).fit*.2:50,aud=audience(g);
+  const paidRandom=/gacha|\bcrates?\b|loot ?box|\brng\b|\bspins?\b/i.test(g.name+' '+g.description);
+  // A mechanic guessed only from the description is pulled halfway to neutral.
+  const sure=!!ms[0]?.sure,fit=Math.round(clamp((sure?mech:(mech+50)/2)*.65+aud*.35-(paidRandom?6:0)));
+  const ip=IP.test(g.name+' '+g.description);
+  return {id:g.id,placeId:g.placeId,name:g.name,creator:g.creator,genre:g.genre,subgenre:g.subgenre,playing:g.playing,visits:g.visits,created:g.created,updated:g.updated,charts:g.charts,ip,
+    mechanics:ms.map(m=>m.id),unclassified:!ms.length,hooks:hooks(g,ms[0]?.id),needsTwist:fit<50,paidRandom,sure,up:g.up,down:g.down,...tally({...g,ip},fit,aud,past),
     url:`https://www.roblox.com/games/${g.placeId}`};
 }
 async function details(seeds,tries,cap){
@@ -88,7 +92,7 @@ async function icons(all){
   }
   return all;
 }
-const add=(map,g,chart)=>{const s=map.get(g.universeId)||{up:g.totalUpVotes||0,down:g.totalDownVotes||0,charts:[]};if(chart&&!s.charts.includes(chart))s.charts.push(chart);map.set(g.universeId,s)};
+const add=(map,g,chart)=>{const s=map.get(g.universeId)||{up:g.totalUpVotes||0,down:g.totalDownVotes||0,playing:g.playerCount,charts:[]};if(chart&&!s.charts.includes(chart))s.charts.push(chart);map.set(g.universeId,s)};
 // Snapshot nearest to 7 days old, but at least 20h old so daily cycles don't masquerade as growth.
 let hist={m:0,r:[]};
 function history(){
@@ -130,7 +134,7 @@ async function sync(slug){
   const [h,n]=await Promise.all([pull('history.jsonl'),pull('latest.json')]);fs.mkdirSync(DIR,{recursive:true});
   const put=(f,s)=>{fs.writeFileSync(f+'.tmp',s);fs.renameSync(f+'.tmp',f)};
   if(h){const rows=h.trim().split('\n').map(x=>JSON.parse(x)),mine=history();if(rows.length&&rows[rows.length-1].t>(mine[mine.length-1]?.t||0))put(HIST,h)}
-  if(n){const d=JSON.parse(n);if(d.games?.length&&d.t>(latest()?.t||0))put(LATEST,n)}
+  if(n){const d=JSON.parse(n);const at=x=>x?.full||x?.t||0;if(d.games?.length&&at(d)>at(latest()))put(LATEST,n)}
   return !!(h||n);
 }
 // Smaller Roblox games and Fortnite islands, gathered by a second GitHub job (wide.js) on the "wide" branch.
@@ -146,6 +150,18 @@ async function syncWide(slug){
 function more(){const w=wide(),on=new Set((latest()?.games||[]).map(g=>g.id)),trim=({h,d1n,quality,imgT,was,...x})=>x;return{t:w.t,games:w.games.filter(g=>!on.has(g.id)).map(trim),islands:w.islands.map(trim)}}
 const island=code=>wide().islands.find(i=>i.code===code)||null;
 let running=null;
+// Online, Roblox slows shared servers down. The chart pages already carry live players and likes, so four requests
+// refresh every game we know. Only brand new games are looked up, and GitHub's full reading fills in the rest.
+async function quick(map,known){
+  const have=new Map([...wide().games,...known.games].map(g=>[g.id,g])),fresh=new Map([...map].filter(([id])=>!have.has(id)));
+  let extra=[];if(fresh.size)try{extra=await icons((await details(new Map([...fresh].slice(0,50)),1)).map(g=>score(g)))}catch(e){console.error('New games wait for the next full reading:',e.message)}
+  for(const g of extra)have.set(g.id,g);
+  const now=[];for(const [id,s] of map){const g=have.get(id);if(!g)continue;const{h,t,potential,...o}=g;now.push({...o,playing:s.playing??g.playing,up:s.up,down:s.down,charts:s.charts})}
+  const base=baseline(),move=base?drift(now.map(g=>[g.playing,base.p[g.id]])):1;
+  const games=now.map(g=>({...g,...tally(g,g.parts.fit,g.parts.audience,base?.p[g.id]*move)})).sort((a,b)=>b.score-a.score);
+  const data={t:Date.now(),full:known.full||known.t,baseline:base?.t||null,drift:+move.toFixed(3),games};
+  fs.writeFileSync(LATEST+'.tmp',JSON.stringify(data));fs.renameSync(LATEST+'.tmp',LATEST);return data;
+}
 function refresh(){return running||=(async()=>{
   const map=new Map(),sid=crypto.randomUUID();let token='';
   for(let p=0;p<4;p++){
@@ -153,11 +169,13 @@ function refresh(){return running||=(async()=>{
     for(const s of j.sorts||[])for(const g of s.games||[])if(!g.isSponsored)add(map,g,s.sortId);
     token=j.nextSortsPageToken;if(!token)break;await sleep(300);
   }
+  if(!map.size)throw new Error('Roblox returned no games');
+  const known=ONLINE&&latest();if(known?.games?.length)return quick(map,known);
   const base=baseline(),raw=await details(map);
   if(!raw.length)throw new Error('Roblox returned no games');
   const move=base?drift(raw.map(g=>[g.playing,base.p[g.id]])):1,games=raw.map(g=>score(g,base?.p[g.id]*move)).sort((a,b)=>b.score-a.score);
   await icons(games);
-  const data={t:Date.now(),baseline:base?.t||null,drift:+move.toFixed(3),games};
+  const data={t:Date.now(),full:Date.now(),baseline:base?.t||null,drift:+move.toFixed(3),games};
   fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(LATEST+'.tmp',JSON.stringify(data));fs.renameSync(LATEST+'.tmp',LATEST);
   const h=history(),last=h[h.length-1];
   if(!ONLINE&&(!last||Date.now()-last.t>=GAP)){
