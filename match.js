@@ -18,5 +18,5 @@ function brief(o){const L=['Help me build an original Fortnite island in UEFN. S
  L.push('','Rules:','- Keep only the mechanic. Do not copy names, maps, characters, art or anything licensed.','- Fortnite players skew older than Roblox players, so favour action, skill, squads and tension over idle clicking.','- No paid random rewards.','',
  'Steps:','1. If the Crossdrop tools are connected, use them to check rival games and Fortnite islands first.','2. Write a one-page design: the loop, how a round starts and ends, why people come back, and the twist.',
  '3. If UEFN is connected, build a small playable greybox version in my open project, then test it. If it is not connected, give me exact step-by-step instructions and the Verse code instead.','4. Show me the result and ask before you make big changes. Never publish anything without asking me.');return L.join('\n')}
-const X={closest,gaps,brief,label};if(typeof module!=='undefined'&&module.exports)module.exports=X;else root.Match=X;
+const X={words,closest,gaps,brief,label};if(typeof module!=='undefined'&&module.exports)module.exports=X;else root.Match=X;
 })(this);

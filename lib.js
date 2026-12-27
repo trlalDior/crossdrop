@@ -1,5 +1,5 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
-const M=require('./mechanics'),H=require('./hooks');
+const M=require('./mechanics'),H=require('./hooks'),X=require('./match');
 const DIR=path.join(__dirname,'data'),LATEST=path.join(DIR,'latest.json'),HIST=path.join(DIR,'history.jsonl');
 // Online, a scheduled GitHub job records history (record.js) and this server only reads it.
 const ONLINE=!!(process.env.RENDER||process.env.CROSSDROP_ONLINE),GAP=(+process.env.CROSSDROP_GAP||29)*60e3;
@@ -166,12 +166,21 @@ function refresh(){return running||=(async()=>{
 })().finally(()=>running=null)}
 const latest=()=>{try{return JSON.parse(fs.readFileSync(LATEST,'utf8'))}catch{return null}};
 // Roblox limits shared servers often, so a busy moment gives simpler results with a note, never invented numbers.
+function tracked(){const c=latest()?.games||[],on=new Set(c.map(g=>g.id));return[...c,...wide().games.filter(g=>!on.has(g.id)).map(({h,...g})=>g)]}
+// Closest games among those Crossdrop already tracks: title words first, then the same kind of game.
+function own(q){
+  const w=X.words(q),kind=classify({name:q,description:'',genre:'',subgenre:''})[0]?.id,all=tracked(),rows=all.map(g=>({g,v:X.words(g.name)})),rare={};
+  // Rare words say more about an idea than common ones: "heist" counts for more than "car".
+  for(const k of w)rare[k]=Math.log(all.length/(1+rows.filter(r=>r.v.has(k)).length));
+  const hits=rows.map(({g,v})=>{let n=0;for(const k of w)if(v.has(k))n+=rare[k];return{g,n:n&&n+(kind&&g.mechanics[0]===kind?2:kind&&g.mechanics.includes(kind)?1:0)}}).filter(x=>x.n).sort((a,b)=>b.n-a.n||b.g.playing-a.g.playing).slice(0,40).map(x=>x.g);
+  if(hits.length<8&&kind)for(const g of all.filter(g=>g.mechanics[0]===kind&&!hits.includes(g)).sort((a,b)=>b.playing-a.playing).slice(0,8-hits.length))hits.push(g);
+  return{games:hits,total:all.length};
+}
 async function find(q){
   const [tries,cap]=ONLINE?[2,2500]:[5,60000],base=baseline(),chart=new Map((latest()?.games||[]).map(g=>[g.id,g])),fresh=Date.now()-(latest()?.t||0)<20*60e3;
   let j;try{j=await get(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(q)}&pageType=all&sessionId=${crypto.randomUUID()}`,tries,cap)}catch(e){
-    const words=q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2),hits=[...chart.values()].map(g=>[g,words.filter(w=>g.name.toLowerCase().includes(w)).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]||b[0].score-a[0].score).slice(0,40).map(x=>x[0]);
-    if(!ONLINE||!hits.length)throw e;
-    return{games:hits,partial:true,note:'Roblox search is busy, so these are only matches from today\'s chart games. Try again in a minute for all of Roblox.'}}
+    const o=own(q);if(!ONLINE||!o.games.length)throw e;
+    return{games:o.games,note:`Roblox search is busy, so this uses the ${o.total.toLocaleString('en')} games Crossdrop tracks. Try again in a minute for all of Roblox.`}}
   const map=new Map(),found=new Map(),done=[];for(const r of j.searchResults||[])if(r.contentGroupType==='Game')for(const g of r.contents||[])if(!g.isSponsored){add(map,g);found.set(g.universeId,g)}
   // Chart games were just looked up in full, so only their player count needs updating.
   if(fresh)for(const id of [...map.keys()]){const g=chart.get(id),n=found.get(id).playerCount;if(g&&Number.isFinite(n)){done.push({...g,playing:n});map.delete(id)}}
@@ -187,7 +196,7 @@ function shares(games){const all=games.reduce((n,g)=>n+g.playing,0)||1,o={};for(
 function mechanics(games){const now=shares(games),base=baseline(),then=base&&regroup(base,games),same=base&&shares(games.filter(g=>base.p[g.id]!=null));return M.map(({re,fn,...m})=>{const gs=games.filter(g=>g.mechanics[0]===m.id),was=then?.[m.id],share=now[m.id]||0;
   return{...m,games:gs.length,players:gs.reduce((n,g)=>n+g.playing,0),share:+share.toFixed(1),topShare:gs.length?Math.round(Math.max(...gs.map(g=>g.playing))/(gs.reduce((n,g)=>n+g.playing,0)||1)*100):null,shareGrowth:was>0?Math.round(((same[m.id]||0)-was)/was*100):null,since:base?.t||null,newGames:gs.filter(g=>g.ageDays&&g.ageDays<=21).length,audience:gs.length?Math.round(gs.reduce((n,g)=>n+g.parts.audience,0)/gs.length):null,top:gs.slice().sort((a,b)=>b.playing-a.playing).slice(0,3).map(g=>g.name)}}).sort((a,b)=>b.players-a.players)}
 async function idea(q){
-  const text={name:q,description:'',genre:'',subgenre:''},{games,note,partial}=await find(q);if(partial)throw new Error('Roblox returned 429');
+  const text={name:q,description:'',genre:'',subgenre:''},{games,note}=await find(q);
   const total=games.reduce((n,g)=>n+g.playing,0),big=games.filter(g=>g.playing>=5000).length,topShare=total?Math.round(Math.max(...games.map(g=>g.playing))/total*100):0;
   const verdict=total<2000?'Unproven':big>=8?'Crowded':topShare>=65&&big?'One game leads':'Room to stand out';
   return{query:q,note,verdict,total,big,topShare,audience:audience(text),mechanics:classify(text).map(m=>m.id),hooks:hooks(text,classify(text)[0]?.id),games:games.sort((a,b)=>b.playing-a.playing)};
